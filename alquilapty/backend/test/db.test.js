@@ -149,3 +149,19 @@ test('favoritos y chat sobreviven a un reinicio', async () => {
   assert.ok(next.body.message.id > thread.messages[1].id);
   await app.stop();
 });
+
+test('el perfil de roommate de un usuario sobrevive a un reinicio', async () => {
+  let app = await boot();
+  const reg = await app.call('/api/auth/register', {
+    method: 'POST', body: { plan: 'free', firstName: 'Rita', lastName: 'Room', email: 'rita@room.pa', password: 'secreta123' },
+  });
+  const rita = reg.body.token;
+  assert.equal((await app.call('/api/roommates/profile', { method: 'POST', token: rita, body: { about: 'Busco compañera', age: 30, gender: 'F', zone: 'Obarrio' } })).status, 201);
+  await app.stop();
+
+  app = await boot();
+  assert.equal((await app.call('/api/roommates/profile', { token: rita })).body.profile.about, 'Busco compañera');
+  const found = (await app.call('/api/roommates?gender=F')).body.items.find((r) => r.real && r.name === 'Rita');
+  assert.ok(found, 'otro usuario la sigue viendo tras reiniciar');
+  await app.stop();
+});

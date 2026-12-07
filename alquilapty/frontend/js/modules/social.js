@@ -146,12 +146,12 @@ const inboxItem = (c) => html`
           <span class="font-bold text-gray-800 text-xs truncate">${c.other.name}</span>
           <span class="text-[10px] text-gray-400 shrink-0">${c.lastMessage ? when(c.lastMessage.createdAt) : ''}</span>
         </span>
-        <span class="block text-[11px] text-primary font-semibold truncate">🏠 ${c.property.title}</span>
+        <span class="block text-[11px] text-primary font-semibold truncate">${c.property ? `🏠 ${c.property.title}` : '👥 Roommates'}</span>
         <span class="flex items-center justify-between gap-2">
           <span class="block text-[11px] text-gray-500 truncate">${c.lastMessage ? `${c.lastMessage.mine ? 'Tú: ' : ''}${c.lastMessage.text}` : 'Sin mensajes todavía'}</span>
           ${c.unread ? html`<span class="bg-accent text-white text-[10px] font-bold rounded-full px-1.5 min-w-[18px] text-center shrink-0">${c.unread}</span>` : ''}
         </span>
-        <span class="block text-[10px] text-gray-400">${c.role === 'propietario' ? 'Interesado en tu propiedad' : 'Propietario'}</span>
+        <span class="block text-[10px] text-gray-400">${ROLE_LABELS[c.role] || ''}</span>
       </span>
     </button>
   </li>`;
@@ -197,15 +197,20 @@ function appendMessages(messages) {
   box.scrollTop = box.scrollHeight;
 }
 
+const ROLE_LABELS = { propietario: 'Interesado en tu propiedad', interesado: 'Propietario', roommate: 'Posible roommate' };
+const THREAD_ROLE_LABELS = { propietario: 'Eres el propietario', interesado: 'Eres el interesado', roommate: 'Roommate Matching' };
+
 function renderThreadHeader(c) {
   setHtml(byId('chat-thread-header'), html`
     <button type="button" onclick="App.closeChatThread()" class="md:hidden text-primary w-8 h-8 rounded-full hover:bg-gray-100" aria-label="Volver a la bandeja"><i class="fas fa-arrow-left" aria-hidden="true"></i></button>
     ${avatar(c.other)}
     <div class="flex-1 min-w-0">
       <div class="font-bold text-gray-800 text-sm truncate">${c.other.name}</div>
-      <button type="button" onclick="App.openPropertyModal(${c.property.id})" class="text-[11px] text-primary font-semibold truncate hover:underline block max-w-full">🏠 ${c.property.title}</button>
+      ${c.property
+        ? html`<button type="button" onclick="App.openPropertyModal(${c.property.id})" class="text-[11px] text-primary font-semibold truncate hover:underline block max-w-full">🏠 ${c.property.title}</button>`
+        : html`<span class="text-[11px] text-primary font-semibold block">👥 Chat de roommates</span>`}
     </div>
-    <span class="text-[10px] text-gray-400 shrink-0">${c.role === 'propietario' ? 'Eres el propietario' : 'Eres el interesado'}</span>`);
+    <span class="text-[10px] text-gray-400 shrink-0">${THREAD_ROLE_LABELS[c.role] || ''}</span>`);
 }
 
 function showThreadPanel(show) {

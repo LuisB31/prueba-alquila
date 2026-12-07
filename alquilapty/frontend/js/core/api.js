@@ -121,7 +121,9 @@ export const api = {
   // ---- Roommates ----------------------------------------------------------
   listRoommates: (filters) => get('/roommates', filters, 'roommates'),
   getRoommate: (id) => get(`/roommates/${id}`),
+  getRoommateProfile: () => get('/roommates/profile'),
   saveRoommateProfile: (profile) => post('/roommates/profile', profile),
+  deleteRoommateProfile: () => del('/roommates/profile'),
   messageRoommate: (id, text) => post(`/roommates/${id}/messages`, { text }),
 
   // ---- Análisis -----------------------------------------------------------

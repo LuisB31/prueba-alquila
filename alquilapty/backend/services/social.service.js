@@ -87,12 +87,15 @@ function conversationView(c, user) {
   const other = findUser(otherId);
   const msgs = messagesOf(c.id);
   const last = msgs[msgs.length - 1];
+  const roommate = c.kind === 'roommate';
+  let propertyView = null;
+  if (property) propertyView = { id: property.id, title: property.title, img: property.img, zone: property.zone, price: property.price, txType: property.txType };
+  else if (!roommate) propertyView = { id: c.propertyId, title: 'Propiedad no disponible' };
   return {
     id: c.id,
-    role: c.buyerId === user.id ? 'interesado' : 'propietario',
-    property: property
-      ? { id: property.id, title: property.title, img: property.img, zone: property.zone, price: property.price, txType: property.txType }
-      : { id: c.propertyId, title: 'Propiedad no disponible' },
+    kind: roommate ? 'roommate' : 'property',
+    role: roommate ? 'roommate' : (c.buyerId === user.id ? 'interesado' : 'propietario'),
+    property: propertyView,
     other: { id: otherId, name: fullName(other), avatar: other?.avatar || null },
     lastMessage: last ? { text: last.text, createdAt: last.createdAt, mine: last.senderId === user.id } : null,
     lastMessageAt: c.lastMessageAt,
@@ -141,6 +144,33 @@ function buildOpenChat(user, propertyId, text) {
     lastRead: {},
   };
   const message = text === undefined || text === null || text === '' ? null : buildMessageFor(conversation, user, text);
+  if (message) conversation.lastMessageAt = message.createdAt;
+  return { conversation, created: !existing, message };
+}
+
+/**
+ * Prepara (sin aplicar) el chat de roommates entre `user` y el dueño de un perfil
+ * de roommate (`otherUserId`). Una sola conversación por pareja, la empiece quien la empiece.
+ * @returns {{ conversation, created, message }}
+ */
+function buildRoommateChat(user, otherUserId, text) {
+  if (otherUserId === user.id) throw new HttpError(400, 'Es tu propio perfil de roommate.');
+  if (!findUser(otherUserId)) throw new HttpError(404, 'Ese usuario ya no existe.');
+
+  const existing = store.conversations.find((c) => c.kind === 'roommate'
+    && ((c.buyerId === user.id && c.ownerId === otherUserId) || (c.buyerId === otherUserId && c.ownerId === user.id)));
+  const now = new Date().toISOString();
+  const conversation = existing ? { ...existing } : {
+    id: store.nextId(store.conversations),
+    kind: 'roommate',
+    propertyId: null,
+    buyerId: user.id,
+    ownerId: otherUserId,
+    createdAt: now,
+    lastMessageAt: now,
+    lastRead: {},
+  };
+  const message = text ? buildMessageFor(conversation, user, text) : null;
   if (message) conversation.lastMessageAt = message.createdAt;
   return { conversation, created: !existing, message };
 }
@@ -194,5 +224,5 @@ function readMessages(user, conversationId, afterId = 0) {
 
 module.exports = {
   listFavorites, buildFavorite, applyFavorite, removeFavorite, isFavorite,
-  listConversations, buildOpenChat, buildMessage, applyChat, readMessages, messageView, conversationView,
+  listConversations, buildOpenChat, buildRoommateChat, buildMessage, applyChat, readMessages, messageView, conversationView,
 };

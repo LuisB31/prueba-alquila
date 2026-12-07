@@ -590,3 +590,58 @@ test('chat: privacidad y validaciones', async () => {
   const xss = await call(`/api/chats/${chatId}/messages`, { method: 'POST', token: ana, body: { text: '<img src=x onerror=alert(1)>' } });
   assert.equal(xss.body.message.text, '<img src=x onerror=alert(1)>');
 });
+
+test('roommates: el perfil que publica un usuario lo ven los demás y pueden escribirle', async () => {
+  const reg = async (email, firstName) => (await call('/api/auth/register', {
+    method: 'POST', body: { plan: 'free', firstName, lastName: 'Roommate', email, password: 'demo1234' },
+  })).body.token;
+  const juan = await reg('juan@roommate.pa', 'Juan');
+  const daniel = await reg('daniel@roommate.pa', 'Daniel');
+
+  // Sin perfil todavía
+  assert.equal((await authed('/api/roommates/profile', juan)).body.profile, null);
+  assert.equal((await call('/api/roommates/profile', { plan: 'visitor' })).status, 403);
+
+  // Juan publica su perfil
+  const saved = await authed('/api/roommates/profile', juan, {
+    method: 'POST',
+    body: { about: 'Tranquilo y ordenado', age: 25, gender: 'M', occupation: 'Profesional', zone: 'Obarrio', schedule: 'Normal', budget: 450 },
+  });
+  assert.equal(saved.status, 201);
+  assert.equal(saved.body.profile.zone, 'Obarrio');
+
+  // Daniel lo ve en la búsqueda (y con los filtros que le corresponden)…
+  const seen = (await authed('/api/roommates', daniel)).body.items.find((r) => r.real && r.name === 'Juan');
+  assert.ok(seen, 'Daniel debe ver el perfil de Juan');
+  assert.equal(seen.age, 25);
+  assert.ok((await authed('/api/roommates?gender=M&occupation=Profesional&age=18-25', daniel)).body.items.some((r) => r.id === seen.id));
+  assert.ok(!(await authed('/api/roommates?gender=F', daniel)).body.items.some((r) => r.id === seen.id));
+  assert.equal((await authed(`/api/roommates/${seen.id}`, daniel)).body.about, 'Tranquilo y ordenado');
+
+  // …pero Juan no se ve a sí mismo
+  assert.ok(!(await authed('/api/roommates', juan)).body.items.some((r) => r.id === seen.id));
+
+  // Editar no duplica el perfil
+  assert.equal((await authed('/api/roommates/profile', juan, { method: 'POST', body: { age: 26, zone: 'Clayton' } })).status, 200);
+  const again = (await authed('/api/roommates', daniel)).body.items.filter((r) => r.real && r.name === 'Juan');
+  assert.equal(again.length, 1);
+  assert.equal(again[0].zone, 'Clayton');
+
+  // Daniel le escribe: se abre un chat que Juan recibe en Mensajes
+  const msg = await authed(`/api/roommates/${seen.id}/messages`, daniel, { method: 'POST', body: { text: 'Hola Juan' } });
+  assert.equal(msg.status, 201);
+  assert.ok(msg.body.conversationId);
+  const inbox = (await authed('/api/chats', juan)).body;
+  const chat = inbox.items.find((c) => c.id === msg.body.conversationId);
+  assert.equal(chat.kind, 'roommate');
+  assert.equal(chat.property, null);
+  assert.equal(chat.unread, 1);
+  // Un segundo mensaje reutiliza la misma conversación
+  const msg2 = await authed(`/api/roommates/${seen.id}/messages`, daniel, { method: 'POST', body: { text: '¿Sigue libre?' } });
+  assert.equal(msg2.body.conversationId, msg.body.conversationId);
+
+  // Quitar el perfil lo saca de la búsqueda
+  assert.equal((await authed('/api/roommates/profile', juan, { method: 'DELETE' })).status, 200);
+  assert.ok(!(await authed('/api/roommates', daniel)).body.items.some((r) => r.id === seen.id));
+  assert.equal((await authed(`/api/roommates/${seen.id}`, daniel)).status, 404);
+});

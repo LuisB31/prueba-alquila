@@ -338,6 +338,9 @@
                     <button id="rm-tab-btn-profile" onclick="App.toggleRoommateView('profile')" class="flex-1 px-4 py-2 rounded-lg font-medium text-gray-500 hover:text-primary transition-all">📝 Mi Perfil de Roommate</button>
                 </div>
 
+                <!-- Estado de mi perfil: invita a crearlo o indica que ya está publicado -->
+                <div id="rm-my-status" class="max-w-4xl mx-auto mb-6"></div>
+
                 <!-- ===================== VISTA: BUSCAR ROOMMATES ===================== -->
                 <div id="rm-view-search" class="rm-view">
                     <div class="bg-white rounded-2xl p-4 shadow-sm border border-gray-200 mb-6">
@@ -389,6 +392,36 @@
                 <!-- ===================== VISTA: MI PERFIL DE ROOMMATE ===================== -->
                 <div id="rm-view-profile" class="rm-view hidden max-w-xl mx-auto">
                     <form id="roommate-profile-form" onsubmit="App.saveRoommateProfile(event)" class="bg-white rounded-3xl p-6 shadow-sm border border-gray-100 space-y-5 text-xs">
+                        <div class="border-b pb-3">
+                            <h3 id="rm-form-title" class="font-heading font-bold text-primary text-base">🙋 Crea tu perfil de roommate</h3>
+                            <p class="text-gray-500 mt-1">¿Tienes habitación o buscas compañero? Publica tu perfil: los demás usuarios lo verán en "Buscar Roommates" y podrán escribirte por Mensajes.</p>
+                        </div>
+
+                        <div class="grid grid-cols-2 gap-3">
+                            <div>
+                                <label for="rm-age" class="block font-bold text-gray-700 mb-1.5">🎂 Edad</label>
+                                <input type="number" id="rm-age" min="18" max="99" placeholder="24" class="w-full border border-gray-200 rounded-xl p-2.5 outline-none focus:border-secondary">
+                            </div>
+                            <div>
+                                <label for="rm-gender" class="block font-bold text-gray-700 mb-1.5">⚧ Género</label>
+                                <select id="rm-gender" class="w-full border border-gray-200 rounded-xl p-2.5 outline-none focus:border-secondary bg-white">
+                                    <option value="">Prefiero no decirlo</option>
+                                    <option value="M">Masculino</option>
+                                    <option value="F">Femenino</option>
+                                </select>
+                            </div>
+                            <div>
+                                <label for="rm-occupation" class="block font-bold text-gray-700 mb-1.5">💼 Ocupación</label>
+                                <select id="rm-occupation" class="w-full border border-gray-200 rounded-xl p-2.5 outline-none focus:border-secondary bg-white">
+                                    <option value="Estudiante">Estudiante</option>
+                                    <option value="Profesional">Profesional</option>
+                                </select>
+                            </div>
+                            <div>
+                                <label for="rm-occupation-detail" class="block font-bold text-gray-700 mb-1.5">📌 ¿A qué te dedicas?</label>
+                                <input type="text" id="rm-occupation-detail" maxlength="60" placeholder="Estudiante de Ingeniería" class="w-full border border-gray-200 rounded-xl p-2.5 outline-none focus:border-secondary">
+                            </div>
+                        </div>
                         <div>
                             <label class="block font-bold text-gray-700 mb-1.5">📝 Sobre mí</label>
                             <textarea id="rm-about" aria-label="Sobre mí" rows="3" placeholder="Soy estudiante de ingeniería, tranquilo, ordenado. Me gusta cocinar y ver películas." class="w-full border border-gray-200 rounded-xl p-3 outline-none focus:border-secondary"></textarea>
@@ -451,15 +484,23 @@
                         </div>
 
                         <div>
-                            <label class="block font-bold text-gray-700 mb-1.5">📍 Zonas preferidas</label>
-                            <div class="flex flex-wrap gap-3">
-                                <label class="flex items-center gap-1.5"><input type="checkbox" checked class="rounded text-secondary focus:ring-0"> Cerca de universidad</label>
-                                <label class="flex items-center gap-1.5"><input type="checkbox" checked class="rounded text-secondary focus:ring-0"> San Francisco</label>
-                                <label class="flex items-center gap-1.5"><input type="checkbox" checked class="rounded text-secondary focus:ring-0"> Costa del Este</label>
-                            </div>
+                            <label for="rm-zone" class="block font-bold text-gray-700 mb-1.5">📍 Zona donde buscas (o tienes) habitación</label>
+                            <select id="rm-zone" class="w-full border border-gray-200 rounded-xl p-2.5 outline-none focus:border-secondary bg-white">
+                                <option>San Francisco</option>
+                                <option>Costa del Este</option>
+                                <option>Obarrio</option>
+                                <option>El Cangrejo</option>
+                                <option>Punta Pacífica</option>
+                                <option>Vía España</option>
+                                <option>Clayton</option>
+                                <option>Albrook</option>
+                                <option>Bettsilla</option>
+                                <option>Panamá Viejo</option>
+                            </select>
                         </div>
 
-                        <button type="submit" class="w-full bg-secondary hover:bg-teal-400 text-primary font-bold py-2.5 rounded-xl transition-colors">💾 Guardar Perfil</button>
+                        <button type="submit" id="rm-submit" class="w-full bg-secondary hover:bg-teal-400 text-primary font-bold py-2.5 rounded-xl transition-colors">🚀 Publicar mi perfil</button>
+                        <button type="button" id="rm-delete" onclick="App.deleteRoommateProfile()" class="hidden w-full bg-gray-100 hover:bg-gray-200 text-gray-600 font-bold py-2.5 rounded-xl transition-colors">🙈 Dejar de mostrar mi perfil</button>
                     </form>
                 </div>
             </div>
@@ -894,7 +935,7 @@
 
             <div class="show-registered">
                 <h2 class="text-2xl font-heading font-bold text-primary mb-1 flex items-center gap-2">💬 Mensajes</h2>
-                <p class="text-xs text-gray-500 mb-4">Conversaciones con propietarios y con interesados en tus propiedades. Se actualizan solas cada pocos segundos.</p>
+                <p class="text-xs text-gray-500 mb-4">Conversaciones con propietarios, con interesados en tus propiedades y con posibles roommates. Se actualizan solas cada pocos segundos.</p>
                 <div class="bg-white rounded-3xl shadow-sm border border-gray-100 overflow-hidden grid grid-cols-1 md:grid-cols-3 h-[600px]">
                     <!-- Bandeja -->
                     <div id="chat-inbox" class="md:block border-r border-gray-100 overflow-y-auto">

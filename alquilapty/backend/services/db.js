@@ -47,8 +47,15 @@ const TABLES = {
     text        TEXT,
     sent_at     TIMESTAMPTZ NOT NULL DEFAULT now()
   )`,
+  // Antigua tabla (un perfil por plan): ya no se usa, se deja para no borrar datos
   roommate_profiles: `(
     plan      TEXT PRIMARY KEY,
+    data      JSONB NOT NULL,
+    saved_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+  )`,
+  /** Perfil de roommate de cada usuario (visible para los demás en la búsqueda). */
+  user_roommate_profiles: `(
+    user_id   INTEGER PRIMARY KEY,
     data      JSONB NOT NULL,
     saved_at  TIMESTAMPTZ NOT NULL DEFAULT now()
   )`,
@@ -141,7 +148,7 @@ async function load(store) {
     pool.query('SELECT id, data FROM published_properties ORDER BY id'),
     pool.query('SELECT * FROM offers ORDER BY id'),
     pool.query('SELECT * FROM roommate_messages ORDER BY id'),
-    pool.query('SELECT plan, data, saved_at FROM roommate_profiles'),
+    pool.query('SELECT user_id, data, saved_at FROM user_roommate_profiles ORDER BY saved_at'),
     pool.query('SELECT id, data FROM users ORDER BY id'),
     pool.query('SELECT id, data FROM companies ORDER BY id'),
     pool.query('SELECT token, user_id FROM sessions'),
@@ -182,7 +189,7 @@ async function load(store) {
     id: r.id, to: r.to_name, fromPlan: r.from_plan, text: r.text, sentAt: r.sent_at.toISOString(),
   }));
 
-  store.roommateProfiles = profiles.rows.map((r) => ({ plan: r.plan, ...r.data, savedAt: r.saved_at.toISOString() }));
+  store.roommateProfiles = profiles.rows.map((r) => ({ ...r.data, userId: r.user_id, savedAt: new Date(r.saved_at).toISOString() }));
 }
 
 // ---------------------------------------------------------------------------
@@ -215,12 +222,16 @@ function saveMessage(roommateId, message) {
 }
 
 function saveRoommateProfile(record) {
-  const { plan, savedAt, ...data } = record;
+  const { userId, savedAt, ...data } = record;
   return query(
-    `INSERT INTO roommate_profiles (plan, data, saved_at) VALUES ($1, $2, $3)
-     ON CONFLICT (plan) DO UPDATE SET data = EXCLUDED.data, saved_at = EXCLUDED.saved_at`,
-    [plan, data, savedAt]
+    `INSERT INTO user_roommate_profiles (user_id, data, saved_at) VALUES ($1, $2, $3)
+     ON CONFLICT (user_id) DO UPDATE SET data = EXCLUDED.data, saved_at = EXCLUDED.saved_at`,
+    [userId, data, savedAt]
   );
+}
+
+function deleteRoommateProfile(userId) {
+  return query('DELETE FROM user_roommate_profiles WHERE user_id = $1', [userId]);
 }
 
 /** Guarda un usuario completo (datos, puntos, hash de contraseña). */
@@ -293,7 +304,7 @@ async function close() {
 
 module.exports = {
   init, enabled, close,
-  saveProperty, saveOffer, saveMessage, saveRoommateProfile,
+  saveProperty, saveOffer, saveMessage, saveRoommateProfile, deleteRoommateProfile,
   saveUser, saveCompany, saveSession, deleteSession, saveTransaction,
   saveFavorite, deleteFavorite, saveConversation, saveChatMessage,
 };
