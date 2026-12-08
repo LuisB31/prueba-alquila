@@ -165,3 +165,21 @@ test('el perfil de roommate de un usuario sobrevive a un reinicio', async () => 
   assert.ok(found, 'otro usuario la sigue viendo tras reiniciar');
   await app.stop();
 });
+
+test('la subasta que crea un dueño sobrevive a un reinicio (y quitarla también)', async () => {
+  let app = await boot();
+  const start = await app.call('/api/auctions/8/start', { method: 'POST', plan: 'premium', body: { discountPct: 15 } });
+  assert.equal(start.status, 201);
+  await app.stop();
+
+  app = await boot();
+  const listed = (await app.call('/api/auctions')).body.find((a) => a.id === 8);
+  assert.ok(listed, 'sigue en subasta tras reiniciar');
+  assert.equal(listed.auction.minPrice, start.body.auction.minPrice);
+  assert.equal((await app.call('/api/auctions/8', { method: 'DELETE', plan: 'premium' })).status, 200);
+  await app.stop();
+
+  app = await boot();
+  assert.ok(!(await app.call('/api/auctions')).body.some((a) => a.id === 8));
+  await app.stop();
+});

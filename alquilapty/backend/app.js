@@ -42,6 +42,8 @@ function createApp() {
     express.json({ limit: '50kb' }),
     (req, res, next) => { res.set('Cache-Control', 'no-cache'); next(); },
     demoPlan,
+    // Las subastas de los usuarios bajan de precio con el tiempo: se ponen al día antes de responder
+    (req, res, next) => { require('./services/auction.service').syncAll(); next(); },
     require('./routes'),
     notFound // cualquier /api/... inexistente responde 404 en JSON
   );

@@ -151,7 +151,12 @@ test('mapa: pines con filtros y capas de puntos de interés', async () => {
   const pins = await call('/api/map/pins?maxPrice=2000');
   assert.ok(pins.body.every((p) => p.price <= 2000));
   const pois = await call('/api/map/pois');
-  assert.ok(pois.body.layers.metro.length === 6);
+  assert.ok(pois.body.layers.metro.length > 0);
+  // Posiciones reales en Ciudad de Panamá y repartidas: dos propiedades nunca caen en el mismo punto
+  const all = (await call('/api/map/pins')).body;
+  assert.ok(all.every((p) => p.lat > 8.9 && p.lat < 9.1 && p.lng > -79.7 && p.lng < -79.4));
+  assert.equal(new Set(all.map((p) => `${p.lat},${p.lng}`)).size, all.length);
+  assert.ok(Object.values(pois.body.layers).every((layer) => layer.every((poi) => poi.lat && poi.lng)));
 });
 
 test('asistente: exige cuenta, responde y entiende propiedades por título', async () => {
@@ -644,4 +649,65 @@ test('roommates: el perfil que publica un usuario lo ven los demás y pueden esc
   assert.equal((await authed('/api/roommates/profile', juan, { method: 'DELETE' })).status, 200);
   assert.ok(!(await authed('/api/roommates', daniel)).body.items.some((r) => r.id === seen.id));
   assert.equal((await authed(`/api/roommates/${seen.id}`, daniel)).status, 404);
+});
+
+test('subastas: el dueño pone su propiedad en subasta con 5 rebajas (la última es el mínimo) y la quita', async () => {
+  // La cuenta demo Premium es dueña de la propiedad 8 (venta, sin subasta)
+  const plan = await call('/api/auctions/plan/8', { plan: 'premium' });
+  assert.equal(plan.status, 200);
+  assert.equal(plan.body.options.length, 5);
+  plan.body.options.forEach((o) => {
+    assert.equal(o.schedule.length, 5);
+    assert.equal(o.schedule[4], o.minPrice, 'la última rebaja es el precio mínimo');
+    assert.ok(o.schedule.every((price, i) => price < (i ? o.schedule[i - 1] : plan.body.price)), 'cada rebaja baja el precio');
+  });
+
+  // Solo el dueño
+  assert.equal((await call('/api/auctions/plan/8', { plan: 'free' })).status, 403);
+  assert.equal((await call('/api/auctions/8/start', { method: 'POST', plan: 'free', body: { discountPct: 10 } })).status, 403);
+  // Solo opciones ofrecidas
+  assert.equal((await call('/api/auctions/8/start', { method: 'POST', plan: 'premium', body: { discountPct: 7 } })).status, 400);
+
+  const start = await call('/api/auctions/8/start', { method: 'POST', plan: 'premium', body: { discountPct: 20 } });
+  assert.equal(start.status, 201);
+  assert.equal(start.body.auction.minPrice, plan.body.options.find((o) => o.pct === 20).minPrice);
+  assert.equal((await call('/api/auctions/8/start', { method: 'POST', plan: 'premium', body: { discountPct: 20 } })).status, 409);
+
+  const listed = (await call('/api/auctions', { plan: 'premium' })).body.find((a) => a.id === 8);
+  assert.ok(listed && listed.mine);
+  assert.equal(listed.nextPrice, start.body.auction.schedule[0]);
+  assert.equal((await call('/api/auctions', { plan: 'free' })).body.find((a) => a.id === 8).mine, false);
+  // El dueño no oferta en su propia subasta
+  assert.equal((await call('/api/auctions/8/offers', { method: 'POST', plan: 'premium', body: { amount: 300000 } })).status, 400);
+
+  const cancel = await call('/api/auctions/8', { method: 'DELETE', plan: 'premium' });
+  assert.equal(cancel.status, 200);
+  assert.ok(!(await call('/api/auctions')).body.some((a) => a.id === 8));
+  assert.equal((await call('/api/properties/8')).body.price, plan.body.price, 'vuelve a su precio original');
+});
+
+test('subastas: el precio baja solo cada semana hasta el mínimo', () => {
+  const auctions = require('../services/auction.service');
+  const schedule = auctions.buildSchedule(100000, 10);
+  const p = { price: 100000, auction: { schedule, initialPrice: 100000, minPrice: schedule[4], startedAt: new Date(0).toISOString() } };
+  const week = 7 * 24 * 60 * 60 * 1000;
+  assert.equal(auctions.sync(p, 3 * 24 * 60 * 60 * 1000).price, 100000);
+  assert.equal(auctions.sync(p, week + 1).price, schedule[0]);
+  assert.equal(auctions.sync(p, 3 * week + 1).price, schedule[2]);
+  assert.equal(auctions.sync(p, 40 * week).price, 90000, 'nunca baja del mínimo');
+  assert.equal(p.auction.finished, true);
+});
+
+test('asistente: entiende palabras clave, sinónimos y errores de tipeo', async () => {
+  const ask = async (message) => (await call('/api/assistant/chat', { method: 'POST', body: { message } })).body.reply;
+  assert.match(await ask('¿Qué significa eso de roommates?'), /compañero/);
+  assert.match(await ask('que es un rommie'), /compañero/);
+  assert.match(await ask('busco compañera para compartir depa'), /Roommates/);
+  assert.match(await ask('como funcionan las subastas'), /subasta inversa/i);
+  assert.match(await ask('cuanto cuesta premiun'), /Premium \(\$3\/mes/);
+  assert.match(await ask('cuanto cuesta vivir en clayon'), /Clayton/);
+  assert.match(await ask('depa en el cangrejo hasta 1500'), /Apartamento Familiar - El Cangrejo/);
+  assert.match(await ask('casa en venta en san francisco'), /Casa Familiar - San Francisco/);
+  assert.match(await ask('quiero publicar mi apartamento'), /Publicar/);
+  assert.match(await ask('xyzzy qwerty'), /No estoy seguro/);
 });

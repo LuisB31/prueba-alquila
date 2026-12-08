@@ -59,6 +59,12 @@ const TABLES = {
     data      JSONB NOT NULL,
     saved_at  TIMESTAMPTZ NOT NULL DEFAULT now()
   )`,
+  /** Subastas que los dueños activan o quitan (data = null: subasta quitada). */
+  property_auctions: `(
+    property_id INTEGER PRIMARY KEY,
+    data        JSONB,
+    updated_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+  )`,
   users: `(
     id          INTEGER PRIMARY KEY,
     data        JSONB NOT NULL,
@@ -144,11 +150,12 @@ function mergeById(list, records) {
 }
 
 async function load(store) {
-  const [props, offers, messages, profiles, users, companies, sessions, transactions, favorites, conversations, chatMessages] = await Promise.all([
+  const [props, offers, messages, profiles, auctionRows, users, companies, sessions, transactions, favorites, conversations, chatMessages] = await Promise.all([
     pool.query('SELECT id, data FROM published_properties ORDER BY id'),
     pool.query('SELECT * FROM offers ORDER BY id'),
     pool.query('SELECT * FROM roommate_messages ORDER BY id'),
     pool.query('SELECT user_id, data, saved_at FROM user_roommate_profiles ORDER BY saved_at'),
+    pool.query('SELECT property_id, data FROM property_auctions'),
     pool.query('SELECT id, data FROM users ORDER BY id'),
     pool.query('SELECT id, data FROM companies ORDER BY id'),
     pool.query('SELECT token, user_id FROM sessions'),
@@ -179,6 +186,10 @@ async function load(store) {
     store.properties.push(property);
   });
   store.applySales();
+
+  // Subastas activadas o quitadas por los dueños (después de cargar las propiedades)
+  const auctions = require('./auction.service');
+  auctionRows.rows.forEach((r) => auctions.applyAuction(r.property_id, r.data));
 
   store.offers = offers.rows.map((r) => ({
     id: r.id, propertyId: r.property_id, plan: r.plan, amount: Number(r.amount),
@@ -227,6 +238,15 @@ function saveRoommateProfile(record) {
     `INSERT INTO user_roommate_profiles (user_id, data, saved_at) VALUES ($1, $2, $3)
      ON CONFLICT (user_id) DO UPDATE SET data = EXCLUDED.data, saved_at = EXCLUDED.saved_at`,
     [userId, data, savedAt]
+  );
+}
+
+/** Guarda la subasta de una propiedad (`null` = el dueño la quitó). */
+function saveAuction(propertyId, auction) {
+  return query(
+    `INSERT INTO property_auctions (property_id, data, updated_at) VALUES ($1, $2, now())
+     ON CONFLICT (property_id) DO UPDATE SET data = EXCLUDED.data, updated_at = now()`,
+    [propertyId, auction || null]
   );
 }
 
@@ -304,7 +324,7 @@ async function close() {
 
 module.exports = {
   init, enabled, close,
-  saveProperty, saveOffer, saveMessage, saveRoommateProfile, deleteRoommateProfile,
+  saveProperty, saveOffer, saveMessage, saveRoommateProfile, deleteRoommateProfile, saveAuction,
   saveUser, saveCompany, saveSession, deleteSession, saveTransaction,
   saveFavorite, deleteFavorite, saveConversation, saveChatMessage,
 };

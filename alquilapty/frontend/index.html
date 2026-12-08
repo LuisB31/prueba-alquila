@@ -52,6 +52,10 @@
         <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     </noscript>
 
+    <!-- Leaflet (mapa con zoom y arrastre sobre OpenStreetMap), versión fija con integridad verificada -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+    <script defer src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+
     <!-- Chart.js (versión fija, con defer: no bloquea el renderizado) -->
     <script defer src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
 
@@ -529,6 +533,12 @@
                     </div>
                 </div>
 
+                <!-- Invitación a poner una propiedad propia en subasta -->
+                <div class="show-registered bg-amber-50 border border-amber-200 rounded-2xl p-3 mb-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-xs">
+                    <span class="text-amber-900">🏠 <b>¿Tienes una propiedad publicada?</b> Ponla en subasta cuando quieras: te proponemos 5 rebajas semanales y la última es tu precio mínimo.</span>
+                    <button type="button" onclick="App.openTab('perfil')" class="bg-amber-500 hover:bg-amber-600 text-white font-bold px-3 py-1.5 rounded-xl shrink-0">📉 Poner mi propiedad en subasta</button>
+                </div>
+
                 <!-- Auctions List -->
                 <div id="auction-properties-list" class="grid grid-cols-1 md:grid-cols-2 gap-6">
                     <!-- Loaded dynamically via renderAuctions() -->
@@ -723,17 +733,15 @@
                     </div>
                 </div>
 
-                <!-- CANVAS MAP CONTAINER -->
-                <div class="relative w-full h-[520px] bg-slate-900 rounded-2xl overflow-hidden shadow-inner border border-slate-700">
-                    <canvas id="mapCanvas" class="w-full h-full cursor-grab active:cursor-grabbing" onclick="App.handleMapClick(event)"></canvas>
+                <p class="text-[11px] text-gray-500 mb-2">🖱️ Rueda del ratón o botones <b>+ / −</b> para acercar y alejar · arrastra para moverte · toca un punto para ver la propiedad.</p>
 
-                    <!-- Popup de propiedad seleccionada -->
-                    <div id="map-popup" class="hidden absolute bg-white rounded-2xl shadow-2xl border border-gray-200 p-3 w-56 z-20 text-xs">
-                        <!-- Renderizado por JS -->
-                    </div>
+                <!-- MAPA (Leaflet + OpenStreetMap) -->
+                <div class="relative w-full h-[520px] bg-slate-100 rounded-2xl overflow-hidden shadow-inner border border-gray-200">
+                    <div id="map-leaflet" class="absolute inset-0 z-0" role="application" aria-label="Mapa de propiedades en Ciudad de Panamá"></div>
+                    <button type="button" onclick="App.resetMapView()" class="absolute top-3 right-3 z-[500] bg-white hover:bg-gray-50 border border-gray-300 text-primary font-bold px-3 py-1.5 rounded-xl text-[11px] shadow">🎯 Ver toda la ciudad</button>
                     
                     <!-- Map Legend -->
-                    <div class="absolute bottom-4 left-4 bg-white/90 backdrop-blur p-3 rounded-xl shadow-lg border border-gray-200 text-[11px] space-y-1 z-10">
+                    <div class="absolute bottom-4 left-4 bg-white/90 backdrop-blur p-3 rounded-xl shadow-lg border border-gray-200 text-[11px] space-y-1 z-[500] pointer-events-none">
                         <div class="font-bold text-gray-800 mb-1">Leyenda del Mapa</div>
                         <div class="flex items-center gap-2"><span class="w-3 h-3 rounded-full bg-secondary inline-block"></span> Propiedad en Alquiler</div>
                         <div class="flex items-center gap-2"><span class="w-3 h-3 rounded-full bg-accent inline-block"></span> Propiedad en Venta</div>
@@ -1407,6 +1415,21 @@
                     Enviar Oferta Confidencial
                 </button>
             </form>
+        </div>
+    </div>
+
+    <!-- MODAL: PONER MI PROPIEDAD EN SUBASTA (desde el perfil) -->
+    <div id="modal-auction-setup" role="dialog" aria-modal="true" aria-label="Poner propiedad en subasta" class="fixed inset-0 bg-slate-900/60 modal-blur z-50 flex items-center justify-center p-4 hidden">
+        <div class="bg-white rounded-3xl max-w-lg w-full shadow-2xl p-6 relative text-xs max-h-[90vh] overflow-y-auto">
+            <button onclick="App.closeModal('modal-auction-setup')" type="button" aria-label="Cerrar" class="absolute top-4 right-4 text-gray-400 hover:text-gray-600 font-bold">✕</button>
+            <h3 class="font-heading font-bold text-primary text-lg mb-1 flex items-center gap-2">📉 Poner en Subasta Inversa</h3>
+            <p id="auction-setup-title" class="text-gray-500 mb-3"></p>
+            <p class="text-gray-600 mb-2 font-bold">1. ¿Cuánto estás dispuesto a rebajar en total?</p>
+            <div id="auction-setup-options" class="grid grid-cols-2 sm:grid-cols-5 gap-2 mb-4" role="radiogroup" aria-label="Rebaja total"></div>
+            <p class="text-gray-600 mb-2 font-bold">2. Así bajará tu precio (una rebaja cada semana):</p>
+            <ol id="auction-setup-ladder" class="space-y-1.5 mb-4"></ol>
+            <button type="button" id="auction-setup-confirm" onclick="App.confirmAuction()" class="w-full bg-amber-500 hover:bg-amber-600 text-white font-bold py-2.5 rounded-xl shadow transition-colors">🚀 Iniciar subasta</button>
+            <p class="text-[10px] text-gray-400 text-center mt-2">Puedes quitar la subasta cuando quieras desde tu perfil: la propiedad vuelve a su precio original.</p>
         </div>
     </div>
 

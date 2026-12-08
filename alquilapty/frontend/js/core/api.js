@@ -117,6 +117,9 @@ export const api = {
   // ---- Subastas -----------------------------------------------------------
   listAuctions: () => get('/auctions'),
   sendOffer: (id, offer) => post(`/auctions/${id}/offers`, offer),
+  auctionPlan: (propertyId) => get(`/auctions/plan/${propertyId}`),
+  startAuction: (propertyId, discountPct) => post(`/auctions/${propertyId}/start`, { discountPct }),
+  cancelAuction: (propertyId) => del(`/auctions/${propertyId}`),
 
   // ---- Roommates ----------------------------------------------------------
   listRoommates: (filters) => get('/roommates', filters, 'roommates'),

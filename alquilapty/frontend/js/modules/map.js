@@ -1,36 +1,105 @@
 /**
- * Mapa interactivo (canvas): pines de propiedades y capas de servicios.
+ * Mapa interactivo de Ciudad de Panamá (Leaflet + OpenStreetMap).
+ *
+ *   • Acercar/alejar: rueda del ratón, doble clic, pellizco o botones + / −.
+ *   • Moverse: arrastrar. "Ver toda la ciudad" vuelve a la vista inicial.
+ *   • Pines: propiedades repartidas dentro de su barrio (lat/lng desde la API).
+ *   • Capas: metro, buses, escuelas… (se encienden/apagan sin pedir nada a la API).
  *
  * Qué pide a la API y cuándo:
  *   • Pines  → GET /api/map/pins   (al cambiar tipo/habitaciones/precio)
  *   • Capas  → GET /api/map/pois   (una sola vez; son fijas)
- * Activar o desactivar una capa NO llama a la API: solo redibuja.
- *
- * El backend usa un plano lógico de 500×400; aquí se escala al tamaño real del canvas.
  */
 import { byId, html, setHtml, setText, valueOf, isChecked, debounce } from '../core/dom.js';
 import { api, isSuperseded } from '../core/api.js';
-import { DEBOUNCE_MS, MAP_SIZE } from '../core/config.js';
+import { DEBOUNCE_MS } from '../core/config.js';
 import { usd } from '../core/format.js';
 import { notify } from '../core/ui.js';
 
 /** Capas de servicios: id del checkbox, clave en la API, color y radio del punto. */
 const LAYERS = [
-  { checkbox: 'layer-metro', key: 'metro', color: '#ef4444', size: 4 },
-  { checkbox: 'layer-buses', key: 'buses', color: '#f97316', size: 3.5 },
-  { checkbox: 'layer-schools', key: 'schools', color: '#eab308', size: 4 },
-  { checkbox: 'layer-supers', key: 'supers', color: '#22c55e', size: 4 },
-  { checkbox: 'layer-malls', key: 'malls', color: '#a855f7', size: 4.5 },
-  { checkbox: 'layer-restaurants', key: 'restaurants', color: '#f43f5e', size: 3.5 },
-  { checkbox: 'layer-salons', key: 'salons', color: '#ec4899', size: 3.5 },
+  { checkbox: 'layer-metro', key: 'metro', color: '#ef4444', size: 6 },
+  { checkbox: 'layer-buses', key: 'buses', color: '#f97316', size: 4 },
+  { checkbox: 'layer-schools', key: 'schools', color: '#eab308', size: 5 },
+  { checkbox: 'layer-supers', key: 'supers', color: '#22c55e', size: 5 },
+  { checkbox: 'layer-malls', key: 'malls', color: '#a855f7', size: 6 },
+  { checkbox: 'layer-restaurants', key: 'restaurants', color: '#f43f5e', size: 4 },
+  { checkbox: 'layer-salons', key: 'salons', color: '#ec4899', size: 4 },
 ];
 
-let pins = [];          // propiedades visibles (de la API)
-let pois = null;        // puntos de interés (de la API)
-let hitAreas = [];      // zonas clicables de los pines, en píxeles del canvas
+const FALLBACK_CITY = { center: { lat: 8.999, lng: -79.518 }, zoom: 13, bounds: [[8.93, -79.62], [9.07, -79.42]] };
+
+let leafletMap = null;
+let pinLayer = null;
+let poiLayers = {};     // clave de capa → L.layerGroup
+let pois = null;        // respuesta de /api/map/pois
+let pins = [];
 
 /** Color del pin: turquesa alquiler, coral venta, morado subasta. */
 const pinColor = (pin) => (pin.hasAuction ? '#a855f7' : pin.txType === 'Alquiler' ? '#40E0D0' : '#FF6B6B');
+
+/** Contenido del popup de una propiedad (como elemento: Leaflet no recibe nuestro HTML seguro). */
+function popupFor(pin) {
+  const el = document.createElement('div');
+  el.className = 'w-52 text-xs';
+  setHtml(el, html`
+    <div class="relative h-24 rounded-xl overflow-hidden mb-2">
+      <img src="${pin.img}" width="208" height="96" class="w-full h-full object-cover" alt="${pin.title}">
+      <span class="absolute top-1 left-1 bg-primary/90 text-white text-[9px] font-bold px-2 py-0.5 rounded-full">${pin.hasAuction ? 'Subasta' : pin.txType}</span>
+    </div>
+    <h3 class="font-bold text-gray-800 text-[11px] line-clamp-1">${pin.title}</h3>
+    <p class="text-gray-500 text-[10px]">📍 ${pin.zone} · ${pin.bedrooms} hab.</p>
+    <p class="text-primary font-extrabold text-xs">${usd(pin.price)}${pin.txType === 'Alquiler' ? '/mes' : ''}</p>
+    <button type="button" data-open="${pin.id}" class="mt-1 w-full bg-primary text-white font-bold py-1.5 rounded-lg text-[10px]">Ver Detalles</button>`);
+  el.querySelector('[data-open]').addEventListener('click', () => window.App.openPropertyModal(pin.id));
+  return el;
+}
+
+/** Crea el mapa la primera vez (necesita el contenedor visible para medirse). */
+async function ensureMap() {
+  const container = byId('map-leaflet');
+  if (!container) return false;
+  if (!window.L) {
+    setHtml(container, html`<div class="h-full flex items-center justify-center text-xs text-gray-500 p-6 text-center">No se pudo cargar el mapa. Revisa tu conexión y recarga la página.</div>`);
+    return false;
+  }
+  if (!pois) {
+    try { pois = await api.mapPois(); } catch (error) { notify(error.message, 'error'); return false; }
+  }
+  if (leafletMap) {
+    leafletMap.invalidateSize(); // la pestaña estaba oculta: recalcula el tamaño
+    return true;
+  }
+
+  const city = pois.city || FALLBACK_CITY;
+  leafletMap = window.L.map(container, {
+    center: [city.center.lat, city.center.lng],
+    zoom: city.zoom,
+    minZoom: 12,
+    maxZoom: 18,
+    maxBounds: city.bounds,
+    maxBoundsViscosity: 0.8,
+    zoomControl: true,
+  });
+  window.L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    maxZoom: 19,
+    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>',
+  }).addTo(leafletMap);
+
+  // Capas de servicios (una por tipo); se muestran u ocultan con los checkboxes
+  LAYERS.forEach((layer) => {
+    const group = window.L.layerGroup();
+    (pois.layers[layer.key] || []).forEach((poi) => {
+      window.L.circleMarker([poi.lat, poi.lng], {
+        radius: layer.size, color: '#ffffff', weight: 1.5, fillColor: layer.color, fillOpacity: 0.9,
+      }).bindTooltip(poi.name, { direction: 'top' }).addTo(group);
+    });
+    poiLayers[layer.key] = group;
+  });
+
+  pinLayer = window.L.layerGroup().addTo(leafletMap);
+  return true;
+}
 
 /** Pide los pines con los filtros actuales y redibuja. */
 export async function refreshMap() {
@@ -54,95 +123,39 @@ export function updateMapPriceLabel(value) {
   setText('map-price-label', usd(value));
 }
 
-/** Dibuja fondo, agua, capas activas y pines. No hace peticiones. */
+/**
+ * Pinta capas activas y pines. No hace peticiones (salvo la primera vez, para las capas).
+ * Conserva el nombre de la versión en canvas: lo usan los checkboxes del HTML.
+ */
 export async function drawMapCanvas() {
-  const canvas = byId('mapCanvas');
-  if (!canvas) return;
-  if (!pois) {
-    try { pois = await api.mapPois(); } catch (error) { notify(error.message, 'error'); return; }
-  }
+  if (!(await ensureMap())) return;
 
-  const ctx = canvas.getContext('2d');
-  canvas.width = canvas.parentElement.clientWidth;
-  canvas.height = canvas.parentElement.clientHeight;
-  const { width: W, height: H } = canvas;
-  const sx = (x) => (x / MAP_SIZE.width) * W;
-  const sy = (y) => (y / MAP_SIZE.height) * H;
-
-  // Fondo y Bahía de Panamá
-  ctx.fillStyle = '#0f172a';
-  ctx.fillRect(0, 0, W, H);
-  ctx.fillStyle = '#1e293b';
-  ctx.beginPath();
-  ctx.moveTo(0, H * 0.7);
-  ctx.quadraticCurveTo(W * 0.5, H * 0.6, W, H * 0.85);
-  ctx.lineTo(W, H);
-  ctx.lineTo(0, H);
-  ctx.fill();
-
-  // Capas de servicios activas
-  ctx.globalAlpha = 0.85;
-  LAYERS.filter((layer) => isChecked(layer.checkbox)).forEach((layer) => {
-    ctx.fillStyle = layer.color;
-    (pois.layers[layer.key] || []).forEach((poi) => {
-      ctx.beginPath();
-      ctx.arc(sx(poi.x), sy(poi.y), layer.size, 0, Math.PI * 2);
-      ctx.fill();
-    });
-  });
-  ctx.globalAlpha = 1;
-
-  // Pines de propiedades
-  hitAreas = pins.map((pin) => {
-    const px = sx(pin.coords.x);
-    const py = sy(pin.coords.y);
-    ctx.beginPath();
-    ctx.arc(px, py, 7, 0, Math.PI * 2);
-    ctx.fillStyle = pinColor(pin);
-    ctx.fill();
-    ctx.lineWidth = 2;
-    ctx.strokeStyle = '#ffffff';
-    ctx.stroke();
-
-    ctx.fillStyle = '#ffffff';
-    ctx.font = '9px Inter, sans-serif';
-    ctx.fillText(pin.title.split('-')[0], px + 10, py + 3);
-    return { pin, px, py, r: 9 };
+  LAYERS.forEach((layer) => {
+    const group = poiLayers[layer.key];
+    if (isChecked(layer.checkbox)) group.addTo(leafletMap);
+    else group.remove();
   });
 
-  byId('map-popup')?.classList.add('hidden');
+  pinLayer.clearLayers();
+  pins.filter((pin) => pin.lat && pin.lng).forEach((pin) => {
+    window.L.circleMarker([pin.lat, pin.lng], {
+      radius: 9, color: '#ffffff', weight: 2.5, fillColor: pinColor(pin), fillOpacity: 1,
+    })
+      .bindTooltip(`${pin.title.split(' - ')[0]} · ${usd(pin.price)}${pin.txType === 'Alquiler' ? '/mes' : ''}`, { direction: 'top', offset: [0, -8] })
+      .bindPopup(() => popupFor(pin), { minWidth: 208, maxWidth: 240 })
+      .addTo(pinLayer);
+  });
 }
 
-/** Clic en el canvas: si cae sobre un pin, muestra su vista rápida. */
-export function handleMapClick(event) {
-  const canvas = byId('mapCanvas');
-  const popup = byId('map-popup');
-  const rect = canvas.getBoundingClientRect();
-  const x = event.clientX - rect.left;
-  const y = event.clientY - rect.top;
-
-  const hit = hitAreas.find((h) => Math.hypot(h.px - x, h.py - y) <= h.r + 3);
-  if (!hit) { popup.classList.add('hidden'); return; }
-
-  const { pin } = hit;
-  setHtml(popup, html`
-    <div class="relative h-24 rounded-xl overflow-hidden mb-2">
-      <img src="${pin.img}" width="224" height="96" class="w-full h-full object-cover map-3d-rotate" alt="${pin.title}">
-      <span class="absolute top-1 left-1 bg-primary/90 text-white text-[9px] font-bold px-2 py-0.5 rounded-full">${pin.txType}</span>
-    </div>
-    <h3 class="font-bold text-gray-800 text-[11px] line-clamp-1">${pin.title}</h3>
-    <p class="text-primary font-extrabold text-xs">${usd(pin.price)}${pin.txType === 'Alquiler' ? '/mes' : ''}</p>
-    <button type="button" onclick="App.openPropertyModal(${pin.id})" class="mt-1 w-full bg-primary text-white font-bold py-1.5 rounded-lg text-[10px]">Ver Detalles</button>`);
-
-  // El popup mide ~224 px: si no cabe a la derecha, se pone a la izquierda del pin
-  let left = hit.px + 15;
-  let top = hit.py - 20;
-  if (left + 224 > canvas.width) left = hit.px - 239;
-  if (top < 0) top = 10;
-  popup.style.left = `${left}px`;
-  popup.style.top = `${top}px`;
-  popup.classList.remove('hidden');
+/** "Ver toda la ciudad": vuelve a la vista inicial. */
+export function resetMapView() {
+  if (!leafletMap) return;
+  const city = pois?.city || FALLBACK_CITY;
+  leafletMap.setView([city.center.lat, city.center.lng], city.zoom);
 }
+
+/** Compatibilidad: el antiguo mapa en canvas recibía clics; Leaflet ya los gestiona. */
+export function handleMapClick() {}
 
 /** "Cercanos a mí": pide la ubicación al navegador y lista propiedades. */
 export function locateNearMe() {

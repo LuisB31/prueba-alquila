@@ -8,6 +8,7 @@
 const store = require('./store');
 const finance = require('./finance.service');
 const { enrichProperty } = require('./enrich');
+const geo = require('./geo');
 const { HttpError } = require('../middleware/errors');
 
 // ---------------------------------------------------------------------------
@@ -153,38 +154,25 @@ function nearestToUser(limit = 3) {
 // Mapa
 // ---------------------------------------------------------------------------
 
-/** Pines del mapa (solo lo mínimo para dibujarlos y abrir el popup). */
+/**
+ * Pines del mapa (solo lo mínimo para dibujarlos y abrir el popup).
+ * `lat`/`lng`: posición real en Ciudad de Panamá, repartida dentro de su barrio.
+ * Las posiciones se calculan con TODAS las propiedades: filtrar no mueve los pines.
+ */
 function mapPins({ type, bedrooms, maxPrice } = {}) {
+  const positions = geo.placeProperties(store.properties);
   return store.properties
+    .filter((p) => !p.soldTo)
     .filter((p) => (!type || p.type === type) && (!bedrooms || p.bedrooms >= bedrooms) && (maxPrice === undefined || p.price <= maxPrice))
     .map((p) => ({
-      id: p.id, title: p.title, txType: p.txType, price: p.price, hasAuction: Boolean(p.auction), coords: p.coords, img: p.gallery[0],
+      id: p.id, title: p.title, txType: p.txType, price: p.price, zone: p.zone, bedrooms: p.bedrooms,
+      hasAuction: Boolean(p.auction), coords: p.coords, img: p.gallery[0], ...positions.get(p.id),
     }));
 }
 
-/**
- * Puntos de interés (metro, escuelas…) para las capas del mapa.
- * Se generan una vez de forma determinista: siempre dan las mismas posiciones.
- */
-let poiCache = null;
+/** Puntos de interés (metro, buses, escuelas…) para las capas del mapa, con lat/lng. */
 function mapPois() {
-  if (poiCache) return poiCache;
-  const seeded = (n, mod, offset) => (n * 37 + offset) % mod;
-  // [capa, cantidad, baseX, módX, offsetX, baseY, módY, offsetY]
-  const layers = [
-    ['metro', 6, 40, 460, 10, 40, 320, 30],
-    ['buses', 8, 20, 470, 50, 20, 350, 70],
-    ['schools', 6, 30, 460, 90, 30, 330, 110],
-    ['supers', 7, 25, 465, 130, 25, 340, 150],
-    ['malls', 5, 35, 455, 170, 35, 325, 190],
-    ['restaurants', 7, 20, 470, 210, 20, 350, 230],
-    ['salons', 6, 30, 460, 250, 30, 330, 270],
-  ];
-  poiCache = { size: { width: 500, height: 400 }, layers: {} };
-  layers.forEach(([key, count, bx, mx, ox, by, my, oy]) => {
-    poiCache.layers[key] = Array.from({ length: count }, (_, i) => ({ x: bx + seeded(i, mx, ox), y: by + seeded(i, my, oy) }));
-  });
-  return poiCache;
+  return geo.pois();
 }
 
 // ---------------------------------------------------------------------------
@@ -192,9 +180,17 @@ function mapPois() {
 // ---------------------------------------------------------------------------
 
 function listAuctions() {
+  const auctions = require('./auction.service'); // diferido: auction.service no depende de este archivo
+  auctions.syncAll();
   return store.properties
-    .filter((p) => p.auction)
-    .map((p) => ({ ...toSummary(p), nextPrice: p.price - p.auction.step }));
+    .filter((p) => p.auction && !p.soldTo)
+    .map((p) => {
+      const a = p.auction;
+      const nextPrice = Array.isArray(a.schedule)
+        ? (a.currentStep < a.schedule.length ? a.schedule[a.currentStep] : null)
+        : p.price - a.step;
+      return { ...toSummary(p), nextPrice, mine: false, ownerUserId: p.ownerUserId || null };
+    });
 }
 
 /**

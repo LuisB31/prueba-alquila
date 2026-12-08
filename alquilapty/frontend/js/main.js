@@ -56,6 +56,11 @@ window.App = {
   changePlan: plans.changePlan,
   choosePlan: plans.choosePlan,
   redeemPoints: plans.redeemPoints,
+  // subastas creadas desde el perfil
+  openAuctionSetup: profile.openAuctionSetup,
+  chooseAuctionOption: profile.chooseAuctionOption,
+  confirmAuction: profile.confirmAuction,
+  cancelAuction: profile.cancelAuction,
 };
 
 // ---------------------------------------------------------------------------
